@@ -84,11 +84,16 @@ run_one() {
   local LOG="logs/imsim-${VISIT_ID}-${DET_ID}.log"
   {
     echo "[$(date -Is)] host=$(hostname) idx=${IDX} visit=${VISIT_ID} det=${DET_ID}"
+    # noclobber=True: skip detectors whose eimage already exists (so a relaunch
+    # only fills gaps) and, crucially, since the atm_psf pickle is pre-generated
+    # by pregen_atm_psf.sbatch before this array runs, every worker here only
+    # *reads* it -- no concurrent writes, so no truncated-pickle race.
     shifter --image="${IMAGE}" "$WRAPPER" \
       galsim "${IMSIM_YAML}" \
         input.opsim_data.visit="${VISIT_ID}" \
         output.det_num.first="${DET_ID}" \
-        output.det_num.nitems=1
+        output.det_num.nitems=1 \
+        output.noclobber=True
     local rc=$?
     echo "[$(date -Is)] visit ${VISIT_ID} det ${DET_ID} galsim exit=${rc}"
     exit $rc

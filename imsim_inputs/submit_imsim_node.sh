@@ -46,6 +46,9 @@ WAVES=4            # waves per node when --nodes not given; CHUNK = PACK * WAVES
 NODES=""           # ask for exactly this many nodes; chunk is derived to fit
 NODE_THROTTLE=""   # max concurrent nodes (%N on the array); empty = unlimited
 SBATCH_SCRIPT="${SBATCH_SCRIPT:-imsim_pair_node.sbatch}"
+PREGEN_SBATCH="${PREGEN_SBATCH:-pregen_atm_psf.sbatch}"
+PREGEN=1           # pre-build each visit's atm_psf pickle (single writer) first
+PREGEN_ONLY=0      # only run the pregen pass, don't submit the render array
 EXTRA_SBATCH_ARGS=()
 DRY_RUN=0
 TOTAL_DETS=189
@@ -68,6 +71,8 @@ while [[ $# -gt 0 ]]; do
     --nodes)         NODES="$2"; shift 2;;
     --node-throttle) NODE_THROTTLE="$2"; shift 2;;
     --sbatch-script) SBATCH_SCRIPT="$2"; shift 2;;
+    --no-pregen)     PREGEN=0; shift;;
+    --pregen-only)   PREGEN_ONLY=1; shift;;
     --dry-run)       DRY_RUN=1; shift;;
     --)              shift; EXTRA_SBATCH_ARGS+=("$@"); break;;
     -h|--help)       usage;;
@@ -181,8 +186,17 @@ export DETECTORS="$DETS_EXPANDED"
 export N_DETS="$N_DETS_LOCAL"
 export CHUNK="$CHUNK"
 export PACK="$PACK"
+export PREGEN_DET="${DETS_EXPANDED%%,*}"   # first detector in the list builds the pickle
 
 # ---- submit -------------------------------------------------------------
+# Phase 0 (optional): one single-writer pass that builds every visit's atm_psf
+# pickle, so the render array below only ever READS the pickle (no write race).
+# The array is held with --dependency=afterok so it starts only if pregen wins.
+PREGEN_CMD=(sbatch --parsable
+     --job-name="imsim-pregen"
+     "$PREGEN_SBATCH")
+
+# Phase 1: the (visit, detector) render array.
 # --time is placed before EXTRA_SBATCH_ARGS so a trailing `-- --time=...` wins.
 CMD=(sbatch
      --array="$ARRAY_SPEC"
@@ -192,8 +206,29 @@ CMD=(sbatch
      "$SBATCH_SCRIPT")
 
 if (( DRY_RUN )); then
-  printf 'DRY: '; printf '%q ' "${CMD[@]}"; printf '\n'
-  echo "DRY: (would export VISITS, DETECTORS, N_DETS=$N_DETS_LOCAL, CHUNK=$CHUNK, PACK=$PACK)"
-else
-  "${CMD[@]}"
+  if (( PREGEN )); then
+    printf 'DRY: '; printf '%q ' "${PREGEN_CMD[@]}"; printf '\n'
+  fi
+  (( PREGEN_ONLY )) || { printf 'DRY: sbatch '
+    (( PREGEN )) && printf -- '--dependency=afterok:<pregen_jobid> '
+    printf '%q ' "${CMD[@]:1}"; printf '\n'; }
+  echo "DRY: (would export VISITS, DETECTORS, N_DETS=$N_DETS_LOCAL, CHUNK=$CHUNK, PACK=$PACK, PREGEN_DET=${DETS_EXPANDED%%,*})"
+  exit 0
 fi
+
+PREGEN_JOBID=""
+if (( PREGEN )); then
+  PREGEN_JOBID=$("${PREGEN_CMD[@]}")
+  echo "submitted pregen job ${PREGEN_JOBID}"
+fi
+
+if (( PREGEN_ONLY )); then
+  echo "--pregen-only: skipping render array submission."
+  exit 0
+fi
+
+if [[ -n "$PREGEN_JOBID" ]]; then
+  # Insert the dependency right after 'sbatch' so it applies to the array job.
+  CMD=("${CMD[@]:0:1}" --dependency="afterok:${PREGEN_JOBID}" "${CMD[@]:1}")
+fi
+"${CMD[@]}"
