@@ -23,7 +23,7 @@ exec 2>&1
 : "${PACK:?PACK must be set (number of pairs run concurrently per node)}"
 
 # ---- user config --------------------------------------------------------
-IMSIM_YAML="/pscratch/sd/b/brycek/grid_galaxies/imsim_inputs/imsim-grid-run.yaml"
+IMSIM_YAML="/pscratch/sd/b/brycek/gal_grid_sims/imsim_inputs/imsim-grid-run-20261125.yaml"
 WORKDIR="${WORKDIR:-$SLURM_SUBMIT_DIR}"
 WRAPPER="${WRAPPER:-$WORKDIR/run_in_desc_stack.sh}"
 IMAGE="${IMAGE:-lsstdesc/stack-jupyter:prod}"

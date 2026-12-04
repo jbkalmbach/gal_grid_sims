@@ -36,7 +36,7 @@ input.atm_psf.save_file:
 
 # Point this at the skyCatalog.yaml produced by our generators (override on the
 # command line for a specific catalog).
-input.sky_catalog.file_name: /pscratch/sd/b/brycek/grid_galaxies/catalogs/dp2_footprint_grid_mag_22/skyCatalog.yaml
+input.sky_catalog.file_name: /pscratch/sd/b/brycek/grid_galaxies/catalogs/dp2_footprint_grid_mag_22_w_stars_mag_18_21/skyCatalog.yaml
 input.opsim_data.file_name: /pscratch/sd/j/jchiang8/dp2_sims_dev/dp2_visits_fixed.db
 input.opsim_data.visit: 2025062900661
 
@@ -55,7 +55,7 @@ stamp.fft_sb_thresh: 2e5
 
 output.dir:
   type: FormattedStr
-  format: /pscratch/sd/b/brycek/grid_galaxies/imsim_output/run_dp2_footprint_grid_mag_22/%08d
+  format: /pscratch/sd/b/brycek/grid_galaxies/imsim_output/run_dp2_footprint_grid_mag_22_w_stars_mag_18_21/%08d
   items:
     - '@input.opsim_data.visit'
 

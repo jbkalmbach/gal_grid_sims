@@ -21,7 +21,7 @@ exec 2>&1
 : "${N_DETS:?N_DETS must be set (length of DETECTORS)}"
 
 # ---- user config --------------------------------------------------------
-IMSIM_YAML="/pscratch/sd/b/brycek/grid_galaxies/imsim_inputs/imsim-grid-run.yaml"
+IMSIM_YAML="/pscratch/sd/b/brycek/gal_grid_sims/imsim_inputs/imsim-grid-run-20261118.yaml"
 WORKDIR="${WORKDIR:-$SLURM_SUBMIT_DIR}"
 WRAPPER="${WRAPPER:-$WORKDIR/run_in_desc_stack.sh}"
 IMAGE="${IMAGE:-lsstdesc/stack-jupyter:prod}"

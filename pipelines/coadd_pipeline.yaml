@@ -2,14 +2,14 @@ description: |
   Pipeline to generate coadds without recalibration steps.
 
 imports:
-  - location: ${LSSTCAM_COADD_GEN_DIR}/pipelines/_ingredients/LSSTCamSim/DRP.yaml
+  - location: /pscratch/sd/b/brycek/gal_grid_sims/pipelines/_ingredients/DRP.yaml
 
 tasks:
   calibrateImage:
     class: lsst.pipe.tasks.calibrateImage.CalibrateImageTask
     config:
-      connections.astrometry_ref_cat: "dp2_grid_stars_mag_18_21_20261027"
-      connections.photometry_ref_cat: "dp2_grid_stars_mag_18_21_20261027"
+      connections.astrometry_ref_cat: "dp2_grid_stars_20261027"
+      connections.photometry_ref_cat: "dp2_grid_stars_20261027"
       python: |
         config.photometry.applyColorTerms = False
         config.photometry.match.referenceSelection.magLimit.fluxField = "lsst_i_flux"

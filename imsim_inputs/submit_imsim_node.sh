@@ -158,7 +158,7 @@ NNODES=$(( (TOTAL_TASKS + CHUNK - 1) / CHUNK ))   # ceil
 # submit at 48h but warn the user the job is not expected to finish.
 # Format as HH:MM:00.
 MAX_MIN=2880                                                # 48h
-TIME_MIN=$(( WAVES * 5 + 40 ))
+TIME_MIN=$(( WAVES * 10 + 40 ))
 if (( TIME_MIN > MAX_MIN )); then
   echo "WARNING: estimated ${TIME_MIN}min/node exceeds the 48h regular-QoS wall" >&2
   echo "         limit; submitting at 48h, but the job is NOT expected to finish." >&2
