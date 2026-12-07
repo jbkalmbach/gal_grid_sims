@@ -12,6 +12,14 @@ These files run imSim on a skyCatalog produced by `run_grid_skycatalog.py` or
   (`observationId`) by field / band / RA-Dec / night.
 - `fix_seqnum.py` — post-process raw outputs to correct the `SEQNUM`/`OBSID`
   headers (see step 4).
+- `pregen_atm_psf.sbatch` — single-writer pre-build of each visit's atm_psf
+  pickle before a parallel render (see "Atmospheric PSF files" below).
+- `rerun_bad_visits.sbatch` — rerun visits whose `seeingFwhm500` is NULL,
+  supplying a recovered `input.atm_psf.rawSeeing`.
+- `recover_seeingFwhm500.py` — recover the raw 500 nm seeing for NULL-
+  `seeingFwhm500` visits by inverting imSim's `FWHMeff()`.
+- `make_rerun_csv.py` — build a rerun visit CSV (short/failed visits) from an
+  ingest log such as `nohup.out`.
 
 ## 1. Pick a visit from the DP2 opsim db
 ```bash
@@ -111,6 +119,11 @@ same `--visits-csv`/`--visit-ids`, `--first-n`, `--dets`, `--exclude-dets`, and
   `-- --time=HH:MM:SS`. Faster for large sweeps
   (guaranteed whole nodes instead of waiting for shared slots), at the cost of
   whole-node charging. Per-pair logs land in `logs/imsim-<visit>-<det>.log`.
+  Before the render array it auto-submits `pregen_atm_psf.sbatch` and chains the
+  array to it with `--dependency=afterok`, and the array renders with
+  `output.noclobber=True` so a relaunch only fills missing detectors. Use
+  `--no-pregen` to skip the pre-build or `--pregen-only` to run just it (see
+  "Atmospheric PSF files").
 
 ```bash
 # preview node count / chunk / time without submitting
@@ -119,6 +132,60 @@ same `--visits-csv`/`--visit-ids`, `--first-n`, `--dets`, `--exclude-dets`, and
 
 # submit for real
 ./submit_imsim_node.sh --visits-csv visits.csv --dets 90-98 --exclude-dets 94
+```
+
+## Atmospheric PSF files (`atm_psf_files/`)
+imSim caches each visit's atmospheric phase screens in one shared pickle,
+`atm_psf_<visit>-<snap>-<band>.pkl`, at the path set by
+`input.atm_psf.save_file` in the YAML. The first `galsim` process for a visit
+builds it (seconds–minutes); every later detector of that visit just loads it.
+
+**Concurrency hazard.** Each detector is a separate `galsim` process, and imSim
+does a *non-atomic* "if the file is missing, build it and write it" at startup.
+When many detectors of the same visit start together with no pickle yet, they
+all build and write the same path at once, leaving a truncated/zero-filled file.
+Subsequent loads then die with:
+```
+_pickle.UnpicklingError: invalid load key, '\x00'.
+```
+and that visit loses the affected detectors. Detectors of one visit also
+straddle nodes under `submit_imsim_node.sh`, so serializing within a node is not
+enough.
+
+**Mitigation (automatic).** `submit_imsim_node.sh` submits
+`pregen_atm_psf.sbatch` first — a single-writer pass that creates each visit's
+pickle exactly once — and holds the render array with
+`--dependency=afterok:<pregen_jobid>`, so the parallel array only ever *reads*
+the pickle. The array also runs with `output.noclobber=True`, so a relaunch
+fills only missing detectors and never rewrites a pickle. Pregen is safe to
+point at the full visit list; per visit it:
+- skips one whose pickle already loads cleanly,
+- deletes and rebuilds a missing/corrupt one,
+- reports (but does not block on) one that can't build only because
+  `seeingFwhm500` is NULL — those fail cleanly downstream (see below),
+- fails the job (holding the array) on any *other* missing pickle, so a real
+  build problem is surfaced instead of racing.
+
+No imSim patch is involved — this is entirely in the sbatch files.
+
+**NULL `seeingFwhm500` visits.** A few DP2 visits never received the simulated-
+atmosphere augmentation, so `seeingFwhm500` (imSim's `rawSeeing`) is NULL and
+imSim raises `float() argument must be ... not 'NoneType'` before rendering any
+detector — i.e. the whole visit is absent from the output/ingest log.
+`recover_seeingFwhm500.py` recovers a self-consistent raw seeing for them by
+inverting imSim's `FWHMeff()` against the populated `seeingFwhmEff` column (it
+cross-checks the result against `seeingFwhmGeom`). `rerun_bad_visits.sbatch`
+(one node per visit) then reruns them with `input.atm_psf.rawSeeing=<recovered>`
+— no opsim-db edit, and the other visits are untouched:
+```bash
+# recover the values (prints a table + ready-to-paste overrides)
+python recover_seeingFwhm500.py            # the known NULL visits
+# rerun them (values are baked into the sbatch)
+sbatch rerun_bad_visits.sbatch
+```
+To build the rerun list of short/failed visits from an ingest log:
+```bash
+python make_rerun_csv.py nohup.out -o rerun_visits.csv
 ```
 
 ## Notes
@@ -138,5 +205,6 @@ same `--visits-csv`/`--visit-ids`, `--first-n`, `--dets`, `--exclude-dets`, and
   empty. Match the field you chose in step 1 to the tracts in step 2.
 - For a full focal plane: set `input.sky_catalog.full_focal_plane: True`,
   enable `output.off_detector_photons`, and raise `output.nfiles`/`output.nproc`.
-- `input.atm_psf.save_file` caches the atmospheric screens under
-  `atm_psf_files/`; the first run for a visit generates them.
+- `input.atm_psf.save_file` caches each visit's atmospheric screens under
+  `atm_psf_files/` — see "Atmospheric PSF files" above for the concurrent-write
+  hazard and how `pregen_atm_psf.sbatch` + `output.noclobber` avoid it.

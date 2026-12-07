@@ -61,24 +61,38 @@ shifter --image="${IMAGE}" "$WRAPPER" bash -c '
 run_one() {
   local DET=$1
   local LOG="logs/imsim-${VISIT_ID}-${DET}.log"
+  local rc=0
+  # `|| rc=$?` keeps a galsim failure from tripping `set -e` here, so we can
+  # record the real exit code and RETURN it (callers can then react to it).
   {
     echo "[$(date -Is)] host=$(hostname) visit=${VISIT_ID} det=${DET} rawSeeing=${RAW_SEEING}"
     shifter --image="${IMAGE}" "$WRAPPER" \
       galsim "${IMSIM_YAML}" \
         input.opsim_data.visit="${VISIT_ID}" \
         input.atm_psf.rawSeeing="${RAW_SEEING}" \
+        stamp.rawSeeing="${RAW_SEEING}" \
         output.det_num.first="${DET}" \
-        output.det_num.nitems=1
-    echo "[$(date -Is)] visit ${VISIT_ID} det ${DET} galsim exit=$?"
+        output.det_num.nitems=1 \
+      || rc=$?
+    echo "[$(date -Is)] visit ${VISIT_ID} det ${DET} galsim exit=${rc}"
   } > "$LOG" 2>&1
+  return $rc
 }
 export -f run_one
 export VISIT_ID RAW_SEEING IMSIM_YAML WRAPPER IMAGE
 
 # ---- 1) detector 0 alone: builds the shared atm_psf pickle --------------
 # Running it solo avoids the concurrent-write race that corrupts the pickle.
+# If det 0 fails (e.g. a NULL opsim field reached via OpsimData), surface the
+# error into THIS log instead of letting `set -e` kill the job silently, and
+# don't fan out the rest of a visit that can't even render one detector.
 echo "---- generating atm_psf pickle via detector 0 ----"
-run_one 0
+if ! run_one 0; then
+  echo "[$(date -Is)] ERROR: detector 0 failed for visit ${VISIT_ID}; not fanning out." >&2
+  echo "---- last 30 lines of logs/imsim-${VISIT_ID}-0.log ----" >&2
+  tail -n 30 "logs/imsim-${VISIT_ID}-0.log" >&2
+  exit 1
+fi
 
 # ---- 2) remaining detectors load the pickle, PACK at a time -------------
 echo "---- real run: detectors 1-$((NDET-1)), ${PACK} concurrent ----"
